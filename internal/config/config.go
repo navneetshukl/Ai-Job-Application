@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 )
 
@@ -54,7 +55,11 @@ type ServerConfig struct {
 // Load reads configuration from file and environment variables.
 // Environment variables take precedence over config file.
 // Supports Google Cloud Run, Cloud Build, and Secret Manager.
+// Also loads .env file if present.
 func Load(configPath string) (*Config, error) {
+	// Load .env file if it exists (before reading config file)
+	_ = godotenv.Load(".env")
+
 	// Default config path
 	if configPath == "" {
 		configPath = "config.yaml"
