@@ -100,20 +100,36 @@ func (b *Bot) handleCommand(msg *tgbotapi.Message) {
 	}
 }
 
-// handleMessage processes regular messages (expects email address)
+// handleMessage processes regular messages (expects email address or confirmation)
 func (b *Bot) handleMessage(msg *tgbotapi.Message) {
 	text := strings.TrimSpace(msg.Text)
 	if text == "" {
 		return
 	}
 
+	lowerText := strings.ToLower(text)
+
+	// Check if it's a confirmation response
+	if lowerText == "yes" || lowerText == "y" || lowerText == "no" || lowerText == "n" {
+		b.logger.Printf("Received confirmation: %s", text)
+		result, err := b.handler.ProcessConfirmation(msg.Chat.ID, text)
+		if err != nil {
+			b.logger.Printf("Error processing confirmation: %v", err)
+			b.sendMessage(msg.Chat.ID, fmt.Sprintf("❌ Error: %v", err))
+			return
+		}
+		b.sendMessage(msg.Chat.ID, result)
+		return
+	}
+
+	// Otherwise treat as email address
 	b.logger.Printf("Received email address: %s", text)
 
 	// Acknowledge receipt
-	b.sendMessage(msg.Chat.ID, "📧 Processing your request...")
+	b.sendMessage(msg.Chat.ID, "📧 Generating email...")
 
 	// Process through handler
-	result, err := b.handler.ProcessEmailRequest(text)
+	result, err := b.handler.ProcessEmailRequest(msg.Chat.ID, text)
 	if err != nil {
 		b.logger.Printf("Error processing request: %v", err)
 		b.sendMessage(msg.Chat.ID, fmt.Sprintf("❌ Error: %v", err))

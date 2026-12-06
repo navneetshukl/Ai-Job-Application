@@ -9,9 +9,17 @@ import (
 
 // Loader handles PDF resume text extraction
 type Loader struct {
-	resumePath string
-	textCache  string
-	loaded     bool
+	resumePath      string
+	textCache       string
+	loaded          bool
+	experienceCache *ExperienceInfo
+	expCalculated   bool
+}
+
+// ExperienceInfo holds calculated experience data
+type ExperienceInfo struct {
+	YearsOfExperience float64
+	TotalMonths       int
 }
 
 // NewLoader creates a new resume loader
@@ -46,6 +54,33 @@ func (l *Loader) Load() (string, error) {
 	l.textCache = text
 	l.loaded = true
 	return text, nil
+}
+
+// GetExperience calculates and returns years of experience from the resume
+func (l *Loader) GetExperience() (*ExperienceInfo, error) {
+	if l.expCalculated {
+		return l.experienceCache, nil
+	}
+
+	text, err := l.Load()
+	if err != nil {
+		return nil, err
+	}
+
+	calc := NewExperienceCalculator()
+	years, err := calc.CalculateYearsOfExperience(text)
+	if err != nil {
+		return nil, err
+	}
+
+	totalMonths := int(years * 12)
+	l.experienceCache = &ExperienceInfo{
+		YearsOfExperience: years,
+		TotalMonths:       totalMonths,
+	}
+	l.expCalculated = true
+
+	return l.experienceCache, nil
 }
 
 // extractText extracts text content from the PDF file

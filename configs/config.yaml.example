@@ -7,7 +7,7 @@ telegram:
   allowed_chat_id: 0      # Your Telegram chat ID (numeric)
 
 openai:
-  api_key: ""             # API key (OpenAI, Groq, Together AI, OpenRouter, etc.)
+  api_key: ""             # API key (OpenAI, Groq, Together AI, OpenRouter, Gemini, NVIDIA, etc.)
   model: "gpt-4o-mini"    # Model to use for email generation
   temperature: 0.3        # Lower = more consistent/structured
   base_url: ""            # Optional: custom API base URL
@@ -15,6 +15,8 @@ openai:
                           #   Groq (free tier): "https://api.groq.com/openai/v1"
                           #   Together AI: "https://api.together.xyz/v1"
                           #   OpenRouter: "https://openrouter.ai/api/v1"
+                          #   Google Gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
+                          #   NVIDIA NIM: "https://integrate.api.nvidia.com/v1"
                           #   Ollama (local): "http://localhost:11434/v1"
 
 gmail:
