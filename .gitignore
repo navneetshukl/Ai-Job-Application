@@ -8,8 +8,6 @@ config.yaml
 configs/credentials.json
 configs/token.json
 
-# Resume document
-documents/resume.pdf
 
 # Go
 go.work
