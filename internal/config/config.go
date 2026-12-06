@@ -83,13 +83,10 @@ func Load(configPath string) (*Config, error) {
 	// Override with environment variables (standard + Google Cloud style)
 	overrideFromEnv(&cfg)
 
-	// Resolve relative paths to absolute paths based on config file location
-	configDir := filepath.Dir(configPath)
-	if configDir == "." {
-		configDir, _ = os.Getwd()
-	}
-
-	cfg.Resume.Path = resolvePath(configDir, cfg.Resume.Path)
+	// Resolve relative paths to absolute paths based on current working directory
+	// This allows the resume path to be relative to where the binary is run from
+	cwd, _ := os.Getwd()
+	cfg.Resume.Path = resolvePath(cwd, cfg.Resume.Path)
 
 	return &cfg, nil
 }
