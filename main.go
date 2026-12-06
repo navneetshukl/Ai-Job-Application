@@ -128,54 +128,80 @@ import (
 )
 
 func main() {
+	// Setup logger immediately with unbuffered stdout/stderr visibility
+	logger := log.New(os.Stdout, "[AI-JOB-BOT] ", log.LstdFlags|log.Lshortfile)
+	logger.Println("[STEP 1/10] Starting AI Job Application Bot...")
+
+	// Catch any panic (such as MustLoad) so it prints clearly in Cloud Run logs
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Fatalf("[PANIC RECOVERED] Application panicked: %v", r)
+		}
+	}()
+
 	// Parse command line flags
 	configPath := flag.String("config", "config.yaml", "Path to configuration file")
 	flag.Parse()
 
-	// Setup logger
-	logger := log.New(os.Stdout, "[AI-JOB-BOT] ", log.LstdFlags|log.Lshortfile)
-
-	logger.Println("Starting AI Job Application Bot...")
+	cwd, _ := os.Getwd()
+	logger.Printf("[STEP 2/10] Working directory: %s | Config path: %s", cwd, *configPath)
 
 	// Start minimal HTTP server immediately so Cloud Run health check passes
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
+	logger.Printf("[STEP 3/10] Launching health check HTTP server on :%s...", port)
 	go func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("OK"))
 		})
-		logger.Printf("Health check HTTP server listening on :%s", port)
+		logger.Printf("[STEP 3/10] Health check HTTP server listening on :%s", port)
 		if err := http.ListenAndServe(":"+port, mux); err != nil {
-			logger.Fatalf("HTTP server error: %v", err)
+			logger.Fatalf("[STEP 3/10 FAILED] HTTP server error: %v", err)
 		}
 	}()
 
 	// Load configuration
+	logger.Printf("[STEP 4/10] Loading configuration from %s...", *configPath)
+	if _, statErr := os.Stat(*configPath); statErr != nil {
+		logger.Printf("[STEP 4/10 WARNING] Config file stat check failed: %v", statErr)
+	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		logger.Fatalf("Failed to load config: %v", err)
+		logger.Fatalf("[STEP 4/10 FAILED] Failed to load config: %v", err)
 	}
+	logger.Println("[STEP 4/10] Config file parsed, validating fields...")
 
 	if err := cfg.Validate(); err != nil {
-		logger.Fatalf("Invalid configuration: %v", err)
+		logger.Fatalf("[STEP 4/10 FAILED] Invalid configuration: %v", err)
 	}
-
-	logger.Println("Configuration loaded successfully")
+	logger.Printf("[STEP 4/10] Configuration validated (ResumePath=%q, OpenAIModel=%q, SMTPHost=%q, TelegramTokenSet=%v, AllowedChatID=%d)",
+		cfg.Resume.Path,
+		cfg.OpenAI.Model,
+		cfg.Gmail.SMTP.Host,
+		cfg.Telegram.BotToken != "",
+		cfg.Telegram.AllowedChatID,
+	)
 
 	// Initialize resume loader
+	logger.Printf("[STEP 5/10] Loading resume from path: %s...", cfg.Resume.Path)
+	if _, statErr := os.Stat(cfg.Resume.Path); statErr != nil {
+		logger.Printf("[STEP 5/10 WARNING] Resume file stat check failed: %v", statErr)
+	}
 	resumeLoader := resume.NewLoader(cfg.Resume.Path)
 	resumeText := resumeLoader.MustLoad()
-	logger.Printf("Resume loaded (%d characters)", len(resumeText))
+	logger.Printf("[STEP 5/10] Resume loaded successfully (%d characters)", len(resumeText))
 
 	// Initialize OpenAI client
+	logger.Println("[STEP 6/10] Initializing OpenAI client...")
 	openAIClient := openai.NewClient(cfg.OpenAI.APIKey, cfg.OpenAI.Model, cfg.OpenAI.BaseURL, cfg.OpenAI.Temperature)
-	logger.Println("OpenAI client initialized")
+	logger.Println("[STEP 6/10] OpenAI client initialized")
 
 	// Initialize SMTP client
+	logger.Printf("[STEP 7/10] Initializing SMTP client (%s:%d)...", cfg.Gmail.SMTP.Host, cfg.Gmail.SMTP.Port)
 	smtpConfig := &gmail.SMTPConfig{
 		Host:      cfg.Gmail.SMTP.Host,
 		Port:      cfg.Gmail.SMTP.Port,
@@ -186,14 +212,13 @@ func main() {
 	}
 	gmailClient, err := gmail.NewClient(smtpConfig)
 	if err != nil {
-		logger.Fatalf("Failed to create SMTP client: %v", err)
+		logger.Fatalf("[STEP 7/10 FAILED] Failed to create SMTP client: %v", err)
 	}
-	logger.Println("SMTP client initialized")
+	logger.Println("[STEP 7/10] SMTP client initialized")
 
-	// Initialize email builder with configured sender info
+	// Initialize email builder and Telegram handler
+	logger.Println("[STEP 8/10] Initializing email builder and Telegram handler...")
 	emailBuilder := email.NewBuilder(cfg.Gmail.SMTP.FromName, cfg.Gmail.SMTP.FromEmail)
-
-	// Initialize Telegram handler
 	handler := telegram.NewHandler(
 		resumeLoader,
 		openAIClient,
@@ -202,14 +227,15 @@ func main() {
 		emailBuilder.GetFromEmail(),
 		cfg.Resume.Path,
 	)
-	logger.Println("Telegram handler initialized")
+	logger.Println("[STEP 8/10] Telegram handler initialized")
 
 	// Initialize Telegram bot
+	logger.Println("[STEP 9/10] Initializing Telegram bot...")
 	bot, err := telegram.NewBot(cfg.Telegram.BotToken, cfg.Telegram.AllowedChatID, handler, logger)
 	if err != nil {
-		logger.Fatalf("Failed to create Telegram bot: %v", err)
+		logger.Fatalf("[STEP 9/10 FAILED] Failed to create Telegram bot: %v", err)
 	}
-	logger.Println("Telegram bot initialized")
+	logger.Println("[STEP 9/10] Telegram bot initialized")
 
 	// Create context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
@@ -219,16 +245,16 @@ func main() {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
-		<-sigChan
-		logger.Println("Shutdown signal received")
+		sig := <-sigChan
+		logger.Printf("[SHUTDOWN] Signal received: %v", sig)
 		cancel()
 	}()
 
 	// Start bot
-	logger.Println("Bot is running. Press Ctrl+C to stop.")
+	logger.Println("[STEP 10/10] Starting bot polling loop...")
 	if err := bot.Start(ctx); err != nil && err != context.Canceled {
-		logger.Fatalf("Bot error: %v", err)
+		logger.Fatalf("[STEP 10/10 FAILED] Bot error: %v", err)
 	}
 
-	logger.Println("Bot stopped")
+	logger.Println("[SHUTDOWN] Bot stopped cleanly")
 }
