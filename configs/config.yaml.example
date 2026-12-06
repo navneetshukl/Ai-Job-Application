@@ -1,0 +1,34 @@
+# AI Job Application Bot Configuration
+# Copy this file to config.yaml and fill in your values
+# DO NOT commit config.yaml with real credentials
+
+telegram:
+  bot_token: ""           # Bot token from @BotFather
+  allowed_chat_id: 0      # Your Telegram chat ID (numeric)
+
+openai:
+  api_key: ""             # API key (OpenAI, Groq, Together AI, OpenRouter, etc.)
+  model: "gpt-4o-mini"    # Model to use for email generation
+  temperature: 0.3        # Lower = more consistent/structured
+  base_url: ""            # Optional: custom API base URL
+                          #   Official OpenAI: leave empty or "https://api.openai.com/v1"
+                          #   Groq (free tier): "https://api.groq.com/openai/v1"
+                          #   Together AI: "https://api.together.xyz/v1"
+                          #   OpenRouter: "https://openrouter.ai/api/v1"
+                          #   Ollama (local): "http://localhost:11434/v1"
+
+gmail:
+  smtp:
+    host: "smtp.gmail.com"        # SMTP server (Gmail: smtp.gmail.com)
+    port: 587                     # SMTP port (587 for TLS, 465 for SSL)
+    username: "your@gmail.com"    # Your Gmail address
+    password: "your-app-password" # Gmail App Password (NOT your regular password!)
+    from_name: "Your Name"        # Sender name
+    from_email: "your@gmail.com"  # Sender email (same as username)
+
+resume:
+  path: "documents/resume.pdf"  # Path to your resume PDF
+
+# Optional: Server settings (not used for long-polling bot)
+server:
+  port: 8080
