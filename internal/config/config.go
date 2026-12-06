@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -52,13 +53,14 @@ type ServerConfig struct {
 
 // Load reads configuration from file and environment variables.
 // Environment variables take precedence over config file.
+// Supports Google Cloud Run, Cloud Build, and Secret Manager.
 func Load(configPath string) (*Config, error) {
 	// Default config path
 	if configPath == "" {
 		configPath = "config.yaml"
 	}
 
-	// Read config file
+	// Read config file (optional - can be fully env-driven)
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -73,7 +75,7 @@ func Load(configPath string) (*Config, error) {
 		return nil, err
 	}
 
-	// Override with environment variables
+	// Override with environment variables (standard + Google Cloud style)
 	overrideFromEnv(&cfg)
 
 	// Resolve relative paths to absolute paths based on config file location
@@ -88,52 +90,82 @@ func Load(configPath string) (*Config, error) {
 }
 
 func overrideFromEnv(cfg *Config) {
-	if v := os.Getenv("TELEGRAM_BOT_TOKEN"); v != "" {
+	// Telegram
+	if v := getEnv("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_FILE"); v != "" {
 		cfg.Telegram.BotToken = v
 	}
-	if v := os.Getenv("TELEGRAM_ALLOWED_CHAT_ID"); v != "" {
-		// Parse int64 from string
+	if v := getEnv("TELEGRAM_ALLOWED_CHAT_ID", "TELEGRAM_ALLOWED_CHAT_ID_FILE"); v != "" {
 		var id int64
 		_, _ = fmt.Sscanf(v, "%d", &id)
 		cfg.Telegram.AllowedChatID = id
 	}
-	if v := os.Getenv("OPENAI_API_KEY"); v != "" {
+
+	// OpenAI / LLM
+	if v := getEnv("OPENAI_API_KEY", "OPENAI_API_KEY_FILE"); v != "" {
 		cfg.OpenAI.APIKey = v
 	}
-	if v := os.Getenv("OPENAI_MODEL"); v != "" {
+	if v := getEnv("OPENAI_MODEL", "OPENAI_MODEL_FILE"); v != "" {
 		cfg.OpenAI.Model = v
 	}
-	if v := os.Getenv("OPENAI_TEMPERATURE"); v != "" {
+	if v := getEnv("OPENAI_TEMPERATURE", "OPENAI_TEMPERATURE_FILE"); v != "" {
 		var temp float32
 		_, _ = fmt.Sscanf(v, "%f", &temp)
 		cfg.OpenAI.Temperature = temp
 	}
-	if v := os.Getenv("OPENAI_BASE_URL"); v != "" {
+	if v := getEnv("OPENAI_BASE_URL", "OPENAI_BASE_URL_FILE"); v != "" {
 		cfg.OpenAI.BaseURL = v
 	}
-	if v := os.Getenv("SMTP_HOST"); v != "" {
+
+	// Gmail SMTP
+	if v := getEnv("GMAIL_SMTP_HOST", "GMAIL_SMTP_HOST_FILE"); v != "" {
 		cfg.Gmail.SMTP.Host = v
 	}
-	if v := os.Getenv("SMTP_PORT"); v != "" {
+	if v := getEnv("GMAIL_SMTP_PORT", "GMAIL_SMTP_PORT_FILE"); v != "" {
 		var port int
 		_, _ = fmt.Sscanf(v, "%d", &port)
 		cfg.Gmail.SMTP.Port = port
 	}
-	if v := os.Getenv("SMTP_USERNAME"); v != "" {
+	if v := getEnv("GMAIL_SMTP_USERNAME", "GMAIL_SMTP_USERNAME_FILE"); v != "" {
 		cfg.Gmail.SMTP.Username = v
 	}
-	if v := os.Getenv("SMTP_PASSWORD"); v != "" {
+	if v := getEnv("GMAIL_SMTP_PASSWORD", "GMAIL_SMTP_PASSWORD_FILE"); v != "" {
 		cfg.Gmail.SMTP.Password = v
 	}
-	if v := os.Getenv("SMTP_FROM_NAME"); v != "" {
+	if v := getEnv("GMAIL_FROM_NAME", "GMAIL_FROM_NAME_FILE"); v != "" {
 		cfg.Gmail.SMTP.FromName = v
 	}
-	if v := os.Getenv("SMTP_FROM_EMAIL"); v != "" {
+	if v := getEnv("GMAIL_FROM_EMAIL", "GMAIL_FROM_EMAIL_FILE"); v != "" {
 		cfg.Gmail.SMTP.FromEmail = v
 	}
-	if v := os.Getenv("RESUME_PATH"); v != "" {
+
+	// Resume
+	if v := getEnv("RESUME_PATH", "RESUME_PATH_FILE"); v != "" {
 		cfg.Resume.Path = v
 	}
+
+	// Server
+	if v := getEnv("SERVER_PORT", "SERVER_PORT_FILE"); v != "" {
+		var port int
+		_, _ = fmt.Sscanf(v, "%d", &port)
+		cfg.Server.Port = port
+	}
+}
+
+// getEnv checks both standard env var and _FILE variant (for Secret Manager)
+// The _FILE variant reads the secret from a file path (e.g., /secrets/xxx)
+func getEnv(key, fileKey string) string {
+	// First check standard env var
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	// Then check _FILE variant (for Docker secrets / Secret Manager)
+	if filePath := os.Getenv(fileKey); filePath != "" {
+		data, err := os.ReadFile(filePath)
+		if err == nil {
+			return strings.TrimSpace(string(data))
+		}
+	}
+	return ""
 }
 
 func resolvePath(base, path string) string {
