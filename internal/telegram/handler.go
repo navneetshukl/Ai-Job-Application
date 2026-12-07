@@ -210,7 +210,7 @@ func (h *Handler) ProcessEmailRequest(chatID int64, input string) (string, error
 	}
 
 	return fmt.Sprintf(
-		"📧 *Email generated for:* `%s`\n👤 *Recruiter:* %s\n\n*Subject:* %s\n\n%s\n\n---\n✅ Reply `yes` to send, or `no` to cancel.",
+		"📧 *Email generated for:* `%s`\n👤 *Recruiter:* %s\n\n*Subject:* %s\n\n%s\n\n---\n✅ Click *Yes* to send, or *No* to cancel.",
 		email,
 		displayName,
 		subject,

@@ -59,6 +59,10 @@ func (b *Bot) Start(ctx context.Context) error {
 			b.logger.Println("Bot stopping...")
 			return ctx.Err()
 		case update := <-updates:
+			if update.CallbackQuery != nil {
+				b.handleCallbackQuery(update.CallbackQuery)
+				continue
+			}
 			if update.Message == nil {
 				continue
 			}
@@ -136,7 +140,54 @@ func (b *Bot) handleMessage(msg *tgbotapi.Message) {
 		return
 	}
 
-	b.sendMessage(msg.Chat.ID, result)
+	b.sendConfirmationMessage(msg.Chat.ID, result)
+}
+
+// handleCallbackQuery processes inline keyboard button callbacks (Yes/No confirmation)
+func (b *Bot) handleCallbackQuery(query *tgbotapi.CallbackQuery) {
+	// Answer the callback query to remove the loading state on the button
+	cb := tgbotapi.NewCallback(query.ID, "")
+	if _, err := b.api.Request(cb); err != nil {
+		b.logger.Printf("Failed to answer callback query: %v", err)
+	}
+
+	chatID := query.Message.Chat.ID
+	data := query.Data
+
+	var response string
+	switch data {
+	case "confirm_yes":
+		response = "yes"
+	case "confirm_no":
+		response = "no"
+	default:
+		b.logger.Printf("Unknown callback data: %s", data)
+		return
+	}
+
+	result, err := b.handler.ProcessConfirmation(chatID, response)
+	if err != nil {
+		b.logger.Printf("Error processing confirmation: %v", err)
+		b.sendMessage(chatID, fmt.Sprintf("❌ Error: %v", err))
+		return
+	}
+	b.sendMessage(chatID, result)
+}
+
+// sendConfirmationMessage sends the email preview with Yes/No inline buttons
+func (b *Bot) sendConfirmationMessage(chatID int64, text string) {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ParseMode = tgbotapi.ModeMarkdown
+
+	row := tgbotapi.NewInlineKeyboardRow(
+		tgbotapi.NewInlineKeyboardButtonData("✅ Yes", "confirm_yes"),
+		tgbotapi.NewInlineKeyboardButtonData("❌ No", "confirm_no"),
+	)
+	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(row)
+
+	if _, err := b.api.Send(msg); err != nil {
+		b.logger.Printf("Failed to send confirmation message: %v", err)
+	}
 }
 
 // sendMessage sends a message to a chat
