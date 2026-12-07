@@ -59,11 +59,6 @@ func (b *Bot) Start(ctx context.Context) error {
 			b.logger.Println("Bot stopping...")
 			return ctx.Err()
 		case update := <-updates:
-			// Handle callback queries (inline button presses)
-			if update.CallbackQuery != nil {
-				b.handleCallbackQuery(update)
-				continue
-			}
 			if update.Message == nil {
 				continue
 			}
@@ -91,86 +86,6 @@ func (b *Bot) handleUpdate(update tgbotapi.Update) {
 
 	// Handle regular messages (email addresses)
 	b.handleMessage(msg)
-}
-
-// handleCallbackQuery processes inline keyboard button presses
-func (b *Bot) handleCallbackQuery(update tgbotapi.Update) {
-	cb := update.CallbackQuery
-	if cb == nil {
-		return
-	}
-
-	chatID := cb.Message.Chat.ID
-	msgID := cb.Message.MessageID
-	data := cb.Data
-
-	// Check chat ID restriction
-	if chatID != b.allowedChatID {
-		b.logger.Printf("Ignoring callback from unauthorized chat ID: %d", chatID)
-		b.answerCallbackQuery(cb.ID, "❌ Unauthorized")
-		return
-	}
-
-	// Answer the callback query to stop the button loading state
-	b.answerCallbackQuery(cb.ID, "")
-
-	// Map callback data to yes/no response
-	var response string
-	switch data {
-	case "confirm_yes":
-		response = "yes"
-	case "confirm_no":
-		response = "no"
-	default:
-		b.editMessage(chatID, msgID, "❌ Unknown action.")
-		return
-	}
-
-	// Process the confirmation
-	result, err := b.handler.ProcessConfirmation(chatID, response)
-	if err != nil {
-		b.logger.Printf("Error processing confirmation: %v", err)
-		b.editMessage(chatID, msgID, fmt.Sprintf("❌ Error: %v", err))
-		return
-	}
-
-	// Edit the original message to show the result (removes the buttons)
-	b.editMessage(chatID, msgID, result)
-}
-
-// answerCallbackQuery answers a callback query to stop the loading state on the button
-func (b *Bot) answerCallbackQuery(callbackID, text string) {
-	cb := tgbotapi.NewCallback(callbackID, text)
-	if _, err := b.api.Request(cb); err != nil {
-		b.logger.Printf("Failed to answer callback query: %v", err)
-	}
-}
-
-// editMessage edits an existing message (used to remove inline buttons after click)
-func (b *Bot) editMessage(chatID int64, messageID int, text string) {
-	msg := tgbotapi.NewEditMessageText(chatID, messageID, text)
-	msg.ParseMode = tgbotapi.ModeMarkdown
-	if _, err := b.api.Send(msg); err != nil {
-		b.logger.Printf("Failed to edit message: %v", err)
-	}
-}
-
-// sendMessageWithButtons sends a message with Yes/No inline keyboard buttons
-func (b *Bot) sendMessageWithButtons(chatID int64, text string) {
-	msg := tgbotapi.NewMessage(chatID, text)
-	msg.ParseMode = tgbotapi.ModeMarkdown
-
-	keyboard := tgbotapi.NewInlineKeyboardMarkup(
-		tgbotapi.NewInlineKeyboardRow(
-			tgbotapi.NewInlineKeyboardButtonData("✅ Yes", "confirm_yes"),
-			tgbotapi.NewInlineKeyboardButtonData("❌ No", "confirm_no"),
-		),
-	)
-	msg.ReplyMarkup = keyboard
-
-	if _, err := b.api.Send(msg); err != nil {
-		b.logger.Printf("Failed to send message: %v", err)
-	}
 }
 
 // handleCommand processes bot commands
@@ -221,12 +136,7 @@ func (b *Bot) handleMessage(msg *tgbotapi.Message) {
 		return
 	}
 
-	// Send with Yes/No buttons if confirmation is needed, otherwise plain message
-	if result.NeedsConfirm {
-		b.sendMessageWithButtons(msg.Chat.ID, result.Message)
-	} else {
-		b.sendMessage(msg.Chat.ID, result.Message)
-	}
+	b.sendMessage(msg.Chat.ID, result)
 }
 
 // sendMessage sends a message to a chat
