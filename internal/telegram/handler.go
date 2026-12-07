@@ -147,29 +147,35 @@ func parseRecruiterInput(input string) (string, string, error) {
 	return "", "", fmt.Errorf("invalid email: must contain @ symbol")
 }
 
+// EmailResponse holds the result of processing an email request
+type EmailResponse struct {
+	Message      string
+	NeedsConfirm bool
+}
+
 // ProcessEmailRequest processes an email address and generates email for confirmation
-func (h *Handler) ProcessEmailRequest(chatID int64, input string) (string, error) {
+func (h *Handler) ProcessEmailRequest(chatID int64, input string) (*EmailResponse, error) {
 	// Parse email and optional recruiter name.
 	email, recruiterName, err := parseRecruiterInput(input)
 	if err != nil {
-		return "", fmt.Errorf("invalid input: %w", err)
+		return nil, fmt.Errorf("invalid input: %w", err)
 	}
 
 	// Validate recruiter email.
 	if err := h.emailValidator.Validate(email); err != nil {
-		return "", fmt.Errorf("invalid email: %w", err)
+		return nil, fmt.Errorf("invalid email: %w", err)
 	}
 
 	// Load resume.
 	resumeText, err := h.resumeLoader.Load()
 	if err != nil {
-		return "", fmt.Errorf("failed to load resume: %w", err)
+		return nil, fmt.Errorf("failed to load resume: %w", err)
 	}
 
 	// Calculate years of experience from resume.
 	expInfo, err := h.resumeLoader.GetExperience()
 	if err != nil {
-		return "", fmt.Errorf("failed to calculate experience: %w", err)
+		return nil, fmt.Errorf("failed to calculate experience: %w", err)
 	}
 
 	// Generate email with timeout.
@@ -187,7 +193,7 @@ func (h *Handler) ProcessEmailRequest(chatID int64, input string) (string, error
 		2,
 	)
 	if err != nil {
-		return "", fmt.Errorf("failed to generate email: %w", err)
+		return nil, fmt.Errorf("failed to generate email: %w", err)
 	}
 
 	// Prepare subject.
@@ -209,13 +215,16 @@ func (h *Handler) ProcessEmailRequest(chatID int64, input string) (string, error
 		displayName = "(not provided)"
 	}
 
-	return fmt.Sprintf(
-		"📧 *Email generated for:* `%s`\n👤 *Recruiter:* %s\n\n*Subject:* %s\n\n%s\n\n---\n✅ Reply `yes` to send, or `no` to cancel.",
-		email,
-		displayName,
-		subject,
-		emailBody,
-	), nil
+	return &EmailResponse{
+		Message: fmt.Sprintf(
+			"📧 *Email generated for:* `%s`\n👤 *Recruiter:* %s\n\n*Subject:* %s\n\n%s\n\n---\n✅ Click \"Yes\" to send, or \"No\" to cancel. (Or reply `yes`/`no`)",
+			email,
+			displayName,
+			subject,
+			emailBody,
+		),
+		NeedsConfirm: true,
+	}, nil
 }
 
 // ProcessConfirmation handles yes/no confirmation
