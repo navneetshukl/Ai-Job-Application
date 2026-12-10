@@ -15,6 +15,7 @@ type Config struct {
 	Telegram TelegramConfig `yaml:"telegram"`
 	OpenAI   OpenAIConfig   `yaml:"openai"`
 	Gmail    GmailConfig    `yaml:"gmail"`
+	DB       DBConfig       `yaml:"db"`
 	Resume   ResumeConfig   `yaml:"resume"`
 	Server   ServerConfig   `yaml:"server"`
 }
@@ -42,6 +43,36 @@ type SMTPConfig struct {
 
 type GmailConfig struct {
 	SMTP SMTPConfig `yaml:"smtp"`
+}
+
+type DBConfig struct {
+	Host     string `yaml:"host"`     // e.g., localhost or Cloud SQL instance IP
+	Port     int    `yaml:"port"`     // e.g., 5432
+	User     string `yaml:"user"`     // e.g., postgres
+	Password string `yaml:"password"` // user password
+	Name     string `yaml:"name"`     // database name (e.g. job_email)
+	SSLMode  string `yaml:"ssl_mode"` // disable, require, verify-full, etc.
+}
+
+// DSN returns a lib/pq-compatible connection string.
+// A full DATABASE_URL environment variable takes precedence over individual fields.
+func (c DBConfig) DSN() string {
+	if v := getEnv("DATABASE_URL", ""); v != "" {
+		return v
+	}
+	if c.Host == "" {
+		return ""
+	}
+	port := c.Port
+	if port == 0 {
+		port = 5432
+	}
+	sslMode := c.SSLMode
+	if sslMode == "" {
+		sslMode = "disable"
+	}
+	return fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+		c.Host, port, c.User, c.Password, c.Name, sslMode)
 }
 
 type ResumeConfig struct {
@@ -143,6 +174,32 @@ func overrideFromEnv(cfg *Config) {
 	// Resume
 	if v := getEnv("RESUME_PATH", "RESUME_PATH_FILE"); v != "" {
 		cfg.Resume.Path = v
+	}
+
+	// Database (optional - enables daily email count tracking)
+	if v := getEnv("DATABASE_URL", ""); v != "" {
+		// Handled in DBConfig.DSN(); stored here only for explicit override visibility
+		_ = v
+	}
+	if v := getEnv("DB_HOST", "DB_HOST_FILE"); v != "" {
+		cfg.DB.Host = v
+	}
+	if v := getEnv("DB_PORT", "DB_PORT_FILE"); v != "" {
+		var port int
+		_, _ = fmt.Sscanf(v, "%d", &port)
+		cfg.DB.Port = port
+	}
+	if v := getEnv("DB_USER", "DB_USER_FILE"); v != "" {
+		cfg.DB.User = v
+	}
+	if v := getEnv("DB_PASSWORD", "DB_PASSWORD_FILE"); v != "" {
+		cfg.DB.Password = v
+	}
+	if v := getEnv("DB_NAME", "DB_NAME_FILE"); v != "" {
+		cfg.DB.Name = v
+	}
+	if v := getEnv("DB_SSL_MODE", "DB_SSL_MODE_FILE"); v != "" {
+		cfg.DB.SSLMode = v
 	}
 
 	// Server

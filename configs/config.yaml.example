@@ -31,6 +31,17 @@ gmail:
 resume:
   path: "documents/resume.pdf"  # Path to your resume PDF
 
+# Optional: PostgreSQL settings for daily email count tracking.
+# Leave unset to run without counting. Provide either a full DATABASE_URL or
+# the individual fields below.
+db:
+  host: "localhost"     # PostgreSQL host
+  port: 5432            # PostgreSQL port
+  user: "postgres"      # PostgreSQL user
+  password: ""          # PostgreSQL password
+  name: "job_email"     # database name containing the daily_count table
+  ssl_mode: "disable"   # disable, require, verify-full, etc.
+
 # Optional: Server settings (not used for long-polling bot)
 server:
   port: 8080

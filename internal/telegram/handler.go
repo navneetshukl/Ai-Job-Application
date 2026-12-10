@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"ai-job-application/internal/db"
 	"ai-job-application/internal/gmail"
 	"ai-job-application/internal/openai"
 	"ai-job-application/internal/resume"
@@ -23,6 +25,7 @@ type Handler struct {
 	fromName       string
 	fromEmail      string
 	resumePath     string
+	db             *db.Store
 	// Pending emails awaiting confirmation
 	pendingMu    sync.Mutex
 	pendingEmail map[int64]*PendingEmail
@@ -42,6 +45,7 @@ func NewHandler(
 	openAIClient *openai.Client,
 	gmailClient *gmail.Client,
 	fromName, fromEmail, resumePath string,
+	dbStore *db.Store,
 ) *Handler {
 	return &Handler{
 		resumeLoader:   resumeLoader,
@@ -51,6 +55,7 @@ func NewHandler(
 		fromName:       fromName,
 		fromEmail:      fromEmail,
 		resumePath:     resumePath,
+		db:             dbStore,
 		pendingEmail:   make(map[int64]*PendingEmail),
 	}
 }
@@ -64,7 +69,8 @@ func (h *Handler) GetWelcomeMessage() string {
 		"3. Send it with your resume attached\n\n" +
 		"*Commands:*\n" +
 		"/start - Show this message\n" +
-		"/help - Show help\n\n" +
+		"/help - Show help\n" +
+		"/count - Show daily email count report\n\n" +
 		"*Usage:*\n" +
 		"Any order, comma or space separated:\n" +
 		"`recruiter@company.com John Smith`\n" +
@@ -245,12 +251,76 @@ func (h *Handler) ProcessConfirmation(chatID int64, response string) (string, er
 		return "", fmt.Errorf("failed to send email: %w", err)
 	}
 
+	// Increment the daily mail count (best-effort: the mail was already sent).
+	if h.db != nil {
+		if incErr := h.db.IncrementDailyCount(ctx); incErr != nil {
+			log.Printf("[WARN] failed to increment daily email count: %v", incErr)
+		}
+	}
+
 	// Clean up
 	h.pendingMu.Lock()
 	delete(h.pendingEmail, chatID)
 	h.pendingMu.Unlock()
 
 	return fmt.Sprintf("✅ *Email sent successfully!*\n\n📧 To: `%s`\n📎 Resume attached", pending.To), nil
+}
+
+// GetDailyCountReport returns a formatted table of daily email counts.
+func (h *Handler) GetDailyCountReport() string {
+	if h.db == nil {
+		return "📊 *Daily Email Count*\n\nDatabase tracking is not configured.\nSet `DATABASE_URL` or `DB_*` environment variables to enable counting."
+	}
+
+	ctx := context.Background()
+	report, err := h.db.GetDailyCountReport(ctx)
+	if err != nil {
+		return fmt.Sprintf("❌ *Failed to fetch daily count report*\n\n%v", err)
+	}
+
+	if len(report) == 0 {
+		return "📊 *Daily Email Count*\n\nNo emails sent yet."
+	}
+
+	today := db.TodayInIST()
+	total := sumCounts(report)
+
+	var sb strings.Builder
+	sb.WriteString("📊 *Daily Email Count Report*\n\n")
+	sb.WriteString(fmt.Sprintf("📅 *Today (%s):* %d email(s)\n", today, todayCount(report, today)))
+	sb.WriteString(fmt.Sprintf("📈 *Total emails sent:* %d\n\n", total))
+
+	// History list.
+	sb.WriteString("📋 *History:*\n\n")
+
+	for _, r := range report {
+		marker := "  "
+		if r.Date == today {
+			marker = "▶ "
+		}
+		sb.WriteString(fmt.Sprintf("%s📅 %s — %d email(s)\n", marker, r.Date, r.Count))
+	}
+
+	return sb.String()
+}
+
+// todayCount returns the count for a specific date.
+func todayCount(report []db.DailyCountRow, date string) int {
+	for _, r := range report {
+		if r.Date == date {
+			return r.Count
+		}
+	}
+	return 0
+}
+
+// sumCounts returns the sum of all counts in the report.
+func sumCounts(report []db.DailyCountRow) int {
+	total := 0
+	for _, r := range report {
+		total += r.Count
+	}
+	return total
 }
 
 // Errors

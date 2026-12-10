@@ -99,6 +99,8 @@ func (b *Bot) handleCommand(msg *tgbotapi.Message) {
 		b.sendMessage(msg.Chat.ID, b.handler.GetWelcomeMessage())
 	case "help":
 		b.sendMessage(msg.Chat.ID, b.handler.GetHelpMessage())
+	case "count":
+		b.sendMessage(msg.Chat.ID, b.handler.GetDailyCountReport())
 	default:
 		b.sendMessage(msg.Chat.ID, "Unknown command. Use /help for available commands.")
 	}

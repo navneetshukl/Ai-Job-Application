@@ -120,6 +120,7 @@ import (
 	"syscall"
 
 	"ai-job-application/internal/config"
+	"ai-job-application/internal/db"
 	"ai-job-application/internal/email"
 	"ai-job-application/internal/gmail"
 	"ai-job-application/internal/openai"
@@ -216,6 +217,25 @@ func main() {
 	}
 	logger.Println("[STEP 7/10] SMTP client initialized")
 
+	// Initialize PostgreSQL (optional - enables daily email count tracking).
+	// Set DATABASE_URL or DB_* environment variables to enable. If not configured,
+	// the bot runs without tracking and the daily count is not incremented.
+	var dbStore *db.Store
+	if dsn := cfg.DB.DSN(); dsn != "" {
+		logger.Println("[STEP 7b] Connecting to PostgreSQL for daily count tracking...")
+		dbStore, err = db.NewStore(dsn)
+		if err != nil {
+			logger.Fatalf("[STEP 7b FAILED] Failed to connect to PostgreSQL: %v", err)
+		}
+		defer dbStore.Close()
+		if err := dbStore.EnsureSchema(context.Background()); err != nil {
+			logger.Fatalf("[STEP 7b FAILED] Failed to ensure daily_count schema: %v", err)
+		}
+		logger.Println("[STEP 7b] Connected to PostgreSQL")
+	} else {
+		logger.Println("[STEP 7b] No DATABASE_URL/DB_* configured; daily email count will not be tracked")
+	}
+
 	// Initialize email builder and Telegram handler
 	logger.Println("[STEP 8/10] Initializing email builder and Telegram handler...")
 	emailBuilder := email.NewBuilder(cfg.Gmail.SMTP.FromName, cfg.Gmail.SMTP.FromEmail)
@@ -226,6 +246,7 @@ func main() {
 		emailBuilder.GetFromName(),
 		emailBuilder.GetFromEmail(),
 		cfg.Resume.Path,
+		dbStore,
 	)
 	logger.Println("[STEP 8/10] Telegram handler initialized")
 
