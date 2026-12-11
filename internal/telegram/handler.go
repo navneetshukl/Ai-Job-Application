@@ -251,8 +251,10 @@ func (h *Handler) ProcessConfirmation(chatID int64, response string) (string, er
 		return "", fmt.Errorf("failed to send email: %w", err)
 	}
 
-	// Increment the daily mail count (best-effort: the mail was already sent).
-	if h.db != nil {
+	// Skip count increment for yatinjalshukla825@gmail.com (no DB save).
+	if pending.To == "yatinjalshukla825@gmail.com" || pending.To=="navneetshukla824@gmail.com"{
+	} else if h.db != nil {
+		// Increment the daily mail count (best-effort: the mail was already sent).
 		if incErr := h.db.IncrementDailyCount(ctx); incErr != nil {
 			log.Printf("[WARN] failed to increment daily email count: %v", incErr)
 		}
